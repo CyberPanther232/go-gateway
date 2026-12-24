@@ -5,6 +5,7 @@ import (
 	"net/http"
 	"os"
 	"strings"
+	"time"
 
 	"go.yaml.in/yaml/v3"
 )
@@ -18,12 +19,16 @@ func (e *Error) Error() string {
 }
 
 type Service struct {
-	Name           string  `yaml:"name"`
-	Auth           bool    `yaml:"auth"`
-	AuthMethod     string  `yaml:"auth_method"`
-	Mode           string  `yaml:"mode"`
-	APIEndpointURL string  `yaml:"api_endpoint_url"`
-	Routes         []Route `yaml:"routes"`
+	Name           string       `yaml:"name"`
+	Auth           bool         `yaml:"auth"`
+	AuthMethod     string       `yaml:"auth_method"`
+	JWT            JWTConfig    `yaml:"jwt"`
+	OIDC           OIDCConfig   `yaml:"oidc"`
+	OAuth2         OAuth2Config `yaml:"oauth2"`
+	MTLS           MTLSConfig   `yaml:"mtls"`
+	Mode           string       `yaml:"mode"`
+	APIEndpointURL string       `yaml:"api_endpoint_url"`
+	Routes         []Route      `yaml:"routes"`
 }
 
 // mode returns the configured mode, which defaults to passthru
@@ -47,6 +52,7 @@ type Path struct {
 
 type Configuration struct {
 	Port     string    `yaml:"port"`
+	TLS      TLSConfig `yaml:"tls"`
 	Services []Service `yaml:"services"`
 }
 
@@ -70,6 +76,9 @@ func validateConfiguration(config *Configuration) (bool, error) {
 	if len(config.Services) == 0 {
 		return false, &Error{message: "SYNTAX ERROR: Services must be specified in the configuration"}
 	}
+	if err := validateTLSConfig(config.TLS); err != nil {
+		return false, err
+	}
 
 	for _, service := range config.Services {
 		if service.Name == "" {
@@ -81,8 +90,8 @@ func validateConfiguration(config *Configuration) (bool, error) {
 		if service.AuthMethod == "" {
 			return false, &Error{message: fmt.Sprintf("SYNTAX ERROR: Service '%s' must specify an 'auth_method'", service.Name)}
 		}
-		if service.AuthMethod != "api-key" {
-			return false, &Error{message: fmt.Sprintf("SYNTAX ERROR: Service '%s' has unsupported 'auth_method' '%s' (supported: api-key)", service.Name, service.AuthMethod)}
+		if err := validateAuthConfig(service, config.TLS); err != nil {
+			return false, err
 		}
 		if len(service.Routes) == 0 {
 			return false, &Error{message: fmt.Sprintf("SYNTAX ERROR: Service '%s' must define at least one 'route'", service.Name)}
@@ -107,15 +116,17 @@ func validateConfiguration(config *Configuration) (bool, error) {
 	return true, nil
 }
 
-func initiateRoutes(config *Configuration) {
+func initiateRoutes(config *Configuration) error {
 	for _, service := range config.Services {
+		fmt.Printf("Service '%s' requires '%s' authentication\n", service.Name, service.AuthMethod)
+		authenticate, err := newAuthMiddleware(service)
+		if err != nil {
+			return fmt.Errorf("AUTH ERROR: Service '%s': %w", service.Name, err)
+		}
+
 		for _, route := range service.Routes {
 			for _, path := range route.Paths {
-
-				handler := newProxyHandler(service, path)
-				if service.Auth && service.AuthMethod == "api-key" {
-					handler = requireApiKey(handler)
-				}
+				handler := authenticate(newProxyHandler(service, path))
 				if len(path.Methods) == 0 {
 					http.HandleFunc(path.Name, handler)
 				}
@@ -126,33 +137,19 @@ func initiateRoutes(config *Configuration) {
 			}
 		}
 	}
-}
-
-func initiateAuth(config *Configuration) (bool, *Error) {
-	for _, service := range config.Services {
-		if service.Auth {
-			fmt.Printf("Service '%s' requires authentication using method '%s'\n", service.Name, service.AuthMethod)
-		}
-
-		if service.Auth && service.AuthMethod == "" {
-			fmt.Printf("Service '%s' requires authentication but no 'auth_method' specified\n", service.Name)
-		}
-
-		if service.Auth && service.AuthMethod == "api-key" {
-			fmt.Printf("Service '%s' requires API key authentication\n", service.Name)
-			fmt.Printf("Checking environment for api-key variable...\n")
-			if ok, err := validateApiKeyAuth(); !ok {
-				return false, err
-			}
-			return true, nil
-		}
-
-	}
-	return true, nil
+	return nil
 }
 
 // Main Function
 func main() {
+	if len(os.Args) > 1 && os.Args[1] == "hash-password" {
+		if err := hashPassword(); err != nil {
+			fmt.Println("Error:", err)
+			os.Exit(1)
+		}
+		return
+	}
+
 	// Load and validate configuration settings
 	config, err := loadConfiguration()
 	if err != nil {
@@ -187,14 +184,23 @@ func main() {
 		port = "8080"
 	}
 
-	if ok, err := initiateAuth(config); !ok {
+	if err := initiateRoutes(config); err != nil {
 		fmt.Println(err)
 		return
 	}
-	initiateRoutes(config)
-	fmt.Println("Server starting on port " + port)
-	if err := http.ListenAndServe(":"+port, nil); err != nil {
-		fmt.Println("Server error:", err)
-		os.Exit(1)
+
+	server := &http.Server{Addr: ":" + port, ReadHeaderTimeout: 10 * time.Second}
+	if config.TLS.enabled() {
+		if server.TLSConfig, err = newServerTLSConfig(config.TLS); err != nil {
+			fmt.Println(err)
+			return
+		}
+		fmt.Println("Server starting on port " + port + " (HTTPS)")
+		err = server.ListenAndServeTLS(config.TLS.CertFile, config.TLS.KeyFile)
+	} else {
+		fmt.Println("Server starting on port " + port)
+		err = server.ListenAndServe()
 	}
+	fmt.Println("Server error:", err)
+	os.Exit(1)
 }

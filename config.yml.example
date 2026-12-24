@@ -2,11 +2,32 @@
 # Reference: https://oneuptime.com/blog/post/2026-01-30-api-gateway-architecture/view
 # Reference: https://developer.konghq.com/gateway/manage-kong-conf/
 # Required Variables:
-# - name, auth (must be true), auth_method (api-key), routes, name (in routes),
+# - name, auth (must be true), auth_method, routes, name (in routes),
 #   paths, and name (in paths, starting with /)
 # - api_endpoint_url (http or https URL that requests are forwarded to)
-# - api-key auth reads the key from the API_KEY environment variable and
-#   expects clients to send it in the X-API-Key header
+#
+# Authentication (auth_method, one per service). Secrets are environment variables.
+#   api-key  X-API-Key header              API_KEY
+#   basic    HTTP Basic                    BASIC_AUTH_USERS
+#   hmac     X-Hub-Signature-256 header    HMAC_SECRET
+#   jwt      Bearer token                  JWT_SECRET, or jwt.public_key_file
+#   oidc     Bearer token                  oidc.issuer and oidc.audience
+#   oauth2   Bearer token                  oauth2.introspection_url,
+#                                          OAUTH2_CLIENT_ID, OAUTH2_CLIENT_SECRET
+#   mtls     Client certificate            top-level tls settings
+#
+# Optional settings for those methods (in services):
+#   jwt:    { issuer: ..., audience: ..., public_key_file: ./jwt-public.pem }
+#   oidc:   { issuer: https://accounts.example.com, audience: my-client-id }
+#   oauth2: { introspection_url: https://auth.example.com/introspect, required_scopes: [read] }
+#   mtls:   { allowed_names: [partner.example.com] }   # any certificate from the CA if omitted
+#
+# HTTPS (top level, applies to the whole port, required for mtls):
+#   tls:
+#     cert_file: ./server.pem
+#     key_file: ./server.key
+#     client_ca_file: ./client-ca.pem   # only needed for mtls
+#
 # Optional Variables:
 # - port (top level, default 8080)
 # - methods (in paths, all methods are allowed if omitted)

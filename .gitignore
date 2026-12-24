@@ -1,1 +1,7 @@
 config.yml
+.env
+# Certificates and private keys
+*.pem
+*.key
+*.pfx
+
