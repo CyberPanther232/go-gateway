@@ -198,17 +198,20 @@ $openssl = "C:\Program Files\Git\usr\bin\openssl.exe"
 # Client certificate named "partner"
 & $openssl req -x509 -newkey rsa:2048 -nodes -days 30 -keyout client.key -out client.pem -subj "/CN=partner" -CA ca.pem -CAkey ca.key -addext "basicConstraints=CA:FALSE" -addext "extendedKeyUsage=clientAuth"
 
-# Bundle for Windows curl, which cannot read the PEM pair
+# Bundle for calling from PowerShell
 & $openssl pkcs12 -export -in client.pem -inkey client.key -out client.pfx -passout pass:test
 ```
 
-Call the gateway from Windows:
+Call the gateway from PowerShell 7.5 or later:
 
 ```powershell
-curl.exe --ssl-no-revoke --cacert ca.pem --cert-type P12 --cert client.pfx:test https://localhost:8080/example
+$cert = [Security.Cryptography.X509Certificates.X509CertificateLoader]::LoadPkcs12FromFile("$PWD\client.pfx", "test")
+Invoke-RestMethod https://localhost:8080/example -Certificate $cert -SkipCertificateCheck
 ```
 
-`--ssl-no-revoke` is needed because the test CA publishes no revocation list. On Linux or macOS:
+`-SkipCertificateCheck` stops PowerShell rejecting the untrusted test server certificate. Use it only for local testing. The built-in Windows `curl.exe` may fail to use a client certificate from a file, with a `schannel` error.
+
+On Linux or macOS:
 
 ```bash
 curl --cacert ca.pem --cert client.pem --key client.key https://localhost:8080/example
