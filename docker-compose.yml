@@ -1,0 +1,22 @@
+services:
+  gateway:
+    build: .
+    image: go-gateway
+    restart: unless-stopped
+    ports:
+      - "8080:8080"
+    volumes:
+      # The gateway reads ./config.yml from its working directory
+      - ./config.yml:/app/config.yml:ro
+      # Mount any files config.yml points at (tls.cert_file, tls.key_file,
+      # tls.client_ca_file, jwt.public_key_file) under /app as well, e.g.:
+      # - ./certs:/app/certs:ro
+    environment:
+      # Only the variables for the auth_method values in config.yml are needed.
+      # Leave them unset here and put the values in .env (see env.example).
+      API_KEY: ${API_KEY:-}
+      BASIC_AUTH_USERS: ${BASIC_AUTH_USERS:-}
+      HMAC_SECRET: ${HMAC_SECRET:-}
+      JWT_SECRET: ${JWT_SECRET:-}
+      OAUTH2_CLIENT_ID: ${OAUTH2_CLIENT_ID:-}
+      OAUTH2_CLIENT_SECRET: ${OAUTH2_CLIENT_SECRET:-}
