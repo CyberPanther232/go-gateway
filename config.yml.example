@@ -1,0 +1,51 @@
+# Based on Kong declarative format
+# Reference: https://oneuptime.com/blog/post/2026-01-30-api-gateway-architecture/view
+# Reference: https://developer.konghq.com/gateway/manage-kong-conf/
+# Required Variables:
+# - name, auth (must be true), auth_method (api-key), routes, name (in routes),
+#   paths, and name (in paths, starting with /)
+# - api_endpoint_url (http or https URL that requests are forwarded to)
+# - api-key auth reads the key from the API_KEY environment variable and
+#   expects clients to send it in the X-API-Key header
+# Optional Variables:
+# - port (top level, default 8080)
+# - methods (in paths, all methods are allowed if omitted)
+# - mode (in services): passthru (default) or mapping
+#   passthru: forwards the same path and query to api_endpoint_url
+#   mapping:  a path with a target is forwarded there instead; others pass through
+# - target (in paths, mapping mode only): a path under api_endpoint_url, or a
+#   full URL. If name ends in /, anything below it is appended to the target.
+
+services:
+    - name: example-service
+      auth: true
+      auth_method: api-key
+      mode: passthru
+      api_endpoint_url: http://localhost:11434
+      routes: 
+        - name: test-routes
+          paths:
+            - name: /api/chat
+              methods: [POST]
+            - name: /api/generate
+              methods: [POST]
+
+    - name: mapped-service
+      auth: true
+      auth_method: api-key
+      mode: mapping
+      api_endpoint_url: http://localhost:11434
+      routes:
+        - name: mapped-routes
+          paths:
+            # /models -> http://localhost:11434/api/tags
+            - name: /models
+              methods: [GET]
+              target: /api/tags
+            # /openai/models -> http://localhost:11434/v1/models
+            - name: /openai/
+              target: /v1/
+            # /status -> a different server
+            - name: /status
+              methods: [GET]
+              target: http://localhost:9000/health
