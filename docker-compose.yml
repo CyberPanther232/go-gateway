@@ -3,6 +3,8 @@ services:
     build: .
     image: go-gateway
     restart: unless-stopped
+    # The HEALTHCHECK is inherited from the image, so other services can wait
+    # for this one with 'depends_on: { gateway: { condition: service_healthy } }'
     ports:
       - "8080:8080"
     volumes:

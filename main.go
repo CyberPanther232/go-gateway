@@ -56,6 +56,14 @@ type Configuration struct {
 	Services []Service `yaml:"services"`
 }
 
+// port returns the configured port, which defaults to 8080
+func (c Configuration) port() string {
+	if c.Port == "" {
+		return "8080"
+	}
+	return c.Port
+}
+
 // Configuration settings for the server
 // Reads configuration settings via a YAML file (config.yml)
 func loadConfiguration() (*Configuration, error) {
@@ -142,8 +150,17 @@ func initiateRoutes(config *Configuration) error {
 
 // Main Function
 func main() {
-	if len(os.Args) > 1 && os.Args[1] == "hash-password" {
-		if err := hashPassword(); err != nil {
+	if len(os.Args) > 1 {
+		var err error
+		switch os.Args[1] {
+		case "hash-password":
+			err = hashPassword()
+		case "healthcheck":
+			err = runHealthCheck()
+		default:
+			err = fmt.Errorf("unknown command %q (supported: hash-password, healthcheck)", os.Args[1])
+		}
+		if err != nil {
 			fmt.Println("Error:", err)
 			os.Exit(1)
 		}
@@ -179,15 +196,13 @@ func main() {
 		}
 	}
 
-	port := config.Port
-	if port == "" {
-		port = "8080"
-	}
+	port := config.port()
 
 	if err := initiateRoutes(config); err != nil {
 		fmt.Println(err)
 		return
 	}
+	registerHealthRoute(config)
 
 	server := &http.Server{Addr: ":" + port, ReadHeaderTimeout: 10 * time.Second}
 	if config.TLS.enabled() {

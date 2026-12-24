@@ -28,6 +28,11 @@ COPY --from=build /out/go-gateway /usr/local/bin/go-gateway
 # The default port; override it with 'port' in config.yml and the published port
 EXPOSE 8080
 
+# The binary probes itself, since a distroless image has no curl or wget.
+# It reads the port and TLS settings from the same config.yml the server uses.
+HEALTHCHECK --interval=30s --timeout=5s --start-period=5s --retries=3 \
+    CMD ["/usr/local/bin/go-gateway", "healthcheck"]
+
 USER nonroot:nonroot
 
 ENTRYPOINT ["/usr/local/bin/go-gateway"]

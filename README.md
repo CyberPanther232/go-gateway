@@ -13,6 +13,7 @@ client ──► go-gateway (authenticate, route) ──► upstream API
 - **Mapping mode:** sends chosen paths to a different path or server.
 - **Method filtering:** each path can be limited to certain HTTP methods.
 - **HTTPS:** optional, with client certificate verification.
+- **Health endpoint:** an unauthenticated `GET /healthz` for load balancers and container health checks.
 
 ## Requirements
 
@@ -87,6 +88,52 @@ go vet ./...
 
 On Linux or macOS, build with `go build -o go-gateway .`
 
+## Docker
+
+The image is built in two stages: the binary is compiled with CGO disabled, then
+copied into `gcr.io/distroless/static-debian12:nonroot`. The result is about
+11 MB, runs as a non-root user and contains no shell or package manager. It does
+include CA certificates, which OpenID Connect and OAuth 2.0 introspection need.
+
+`config.yml` is read from the working directory, so mount it at `/app/config.yml`,
+along with anything it points at (`tls.cert_file`, `tls.key_file`,
+`tls.client_ca_file`, `jwt.public_key_file`).
+
+Put the secrets from [env.example](env.example) in a `.env` file next to
+[docker-compose.yml](docker-compose.yml), then:
+
+```powershell
+docker compose up -d --build
+```
+
+The gateway exits if a secret for a configured `auth_method` is missing, so set
+`API_KEY` (or the variable your method needs) before starting.
+
+`localhost` inside the container is the container itself, so an
+`api_endpoint_url` of `http://localhost:11434` will not reach a server on your
+machine. Use `http://host.docker.internal:11434`, or the service name of another
+container in the same compose project.
+
+### Health checks
+
+The image declares a `HEALTHCHECK` that runs `go-gateway healthcheck`. Because a
+distroless image has no `curl` or `wget`, the binary probes its own `/healthz`
+over loopback, reading the port and TLS settings from `config.yml`. Other compose
+services can wait for it with `condition: service_healthy`.
+
+If `config.yml` defines a `/healthz` path of its own, that route wins and the
+built-in endpoint is disabled, which the gateway reports at startup. The
+container health check then fails, because the configured route requires
+authentication. Choose a different path, or drop the `HEALTHCHECK`.
+
+### Basic authentication hashes
+
+Allocate a terminal so the password prompt can read from it:
+
+```powershell
+docker run -it --rm go-gateway hash-password
+```
+
 ## Project layout
 
 | File | Contents |
@@ -96,6 +143,8 @@ On Linux or macOS, build with `go build -o go-gateway .`
 | [auth.go](auth.go) | Authentication dispatch, API key, Basic and HMAC |
 | [auth_token.go](auth_token.go) | JWT, OpenID Connect and OAuth 2.0 |
 | [tls.go](tls.go) | HTTPS and mutual TLS |
+| [health.go](health.go) | The `/healthz` endpoint and the `healthcheck` command |
+| [Dockerfile](Dockerfile) | Container image, built in two stages |
 | [env.example](env.example) | Environment variables for secrets |
 
 ## Limitations
@@ -103,7 +152,7 @@ On Linux or macOS, build with `go build -o go-gateway .`
 - Restart the gateway after changing `config.yml` or an environment variable.
 - There is one secret, or set of users, per authentication method. Services using the same method share it.
 - There is no rate limiting, response caching or access logging.
-- `Dockerfile` and `docker-compose.yml` are empty placeholders. Container deployment is not set up yet.
+- `/healthz` reports only that the gateway is listening. It does not check the upstream APIs.
 
 ## Security notes
 
